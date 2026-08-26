@@ -41,21 +41,23 @@ The reasons given were real — the port is not a manifest-only change, and it c
 release and compatibility cost that lands on the maintainer. This repository takes that cost on
 instead, without asking upstream to.
 
-The port itself is deliberately tiny: **two changed files**. Firefox's Xray boundary makes
-object-valued `CustomEvent.detail` payloads unreadable across the content-script boundary, so the
-extension's internal bridge needs `cloneInto()`. Everything else is manifest rewriting.
-[`FIREFOX.md`](FIREFOX.md) has the details, including why a lint-only check would happily publish a
-completely dead add-on.
+Upstream's source is consumed **exactly as published** — this repository forks nothing and patches
+nothing. Firefox's Xray boundary makes object-valued `CustomEvent.detail` payloads unreadable
+across the content-script boundary, so the extension's internal bridge needs `cloneInto()`; that is
+applied at build time by wrapping the `CustomEvent` constructor, not by editing upstream's code.
+Everything else is manifest rewriting. [`FIREFOX.md`](FIREFOX.md) has the details, including why a
+lint-only check would happily publish a completely dead add-on.
 
 ## Repository layout
 
-| Branch                            | Contents                                                                     |
-| --------------------------------- | ---------------------------------------------------------------------------- |
-| **`main`** (this one)             | Build tooling, the release workflow, and documentation. No extension source.  |
-| [**`source`**](../../tree/source) | A plain fork of `igrigorik/videospeed`, kept in sync with upstream tags, carrying only the two-file Firefox patch. This is what gets built and shipped. |
+| Branch                            | Contents                                                                      |
+| --------------------------------- | ----------------------------------------------------------------------------- |
+| **`main`** (this one)             | Build tooling, the release workflow, and documentation. No extension source.   |
+| [**`source`**](../../tree/source) | An untouched mirror of `igrigorik/videospeed`, refreshed on each release. Diff it against upstream and it comes back empty. |
 
-A workflow on `main` watches upstream, merges each new release tag into `source`, builds it,
-verifies it against a real Firefox, and submits it to AMO. See [`FIREFOX.md`](FIREFOX.md).
+A workflow on `main` watches upstream, checks out the new release tag, builds it with the tooling
+from `main`, verifies it against a real Firefox, and submits it to AMO. Each release is tagged
+`firefox-vX.Y.Z` and carries the signed `.xpi`. See [`FIREFOX.md`](FIREFOX.md).
 
 ## Credit
 

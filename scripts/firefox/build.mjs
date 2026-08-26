@@ -55,6 +55,28 @@ async function patchManifest() {
   }
 }
 
+/**
+ * The bridge bundle is an IIFE that resolves `CustomEvent` from the sandbox
+ * global at call time, so prepending the shim is enough to cover every dispatch
+ * site — including any upstream adds later.
+ */
+async function injectXrayShim() {
+  const bridgePath = path.join(distDir, 'content-bridge.js');
+  const shimPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'xray-shim.js');
+
+  const bundle = await fs.readFile(bridgePath, 'utf8');
+  if (!bundle.includes('CustomEvent')) {
+    throw new Error(
+      'dist/content-bridge.js no longer constructs CustomEvent. The Xray shim ' +
+        'would be a silent no-op — check how upstream now crosses ISOLATED -> MAIN.'
+    );
+  }
+
+  const shim = await fs.readFile(shimPath, 'utf8');
+  await fs.writeFile(bridgePath, `${shim}\n${bundle}`);
+  console.log('✅ Xray shim prepended to content-bridge.js');
+}
+
 async function packageXpi() {
   await fs.ensureDir(releaseDir);
   const xpiPath = path.join(releaseDir, xpiName);
@@ -81,6 +103,7 @@ async function main() {
   run('node', ['scripts/clean.mjs', 'dist', 'release']);
   run('node', ['scripts/build.mjs']);
   await patchManifest();
+  await injectXrayShim();
   await packageXpi();
 }
 

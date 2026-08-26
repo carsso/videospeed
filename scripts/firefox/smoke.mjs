@@ -148,7 +148,7 @@ async function main() {
   if (!outcome.controllerAttached) {
     console.error(`❌ Firefox smoke test failed: ${outcome.reason}`);
     console.error('   No controller attached. The ISOLATED->MAIN CustomEvent bridge is the');
-    console.error('   usual cause — see src/utils/page-payload.js.');
+    console.error('   usual cause — see scripts/firefox/xray-shim.js.');
     process.exit(1);
   }
   if (!outcome.speedChanged) {

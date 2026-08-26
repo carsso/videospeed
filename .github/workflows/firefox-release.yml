@@ -3,12 +3,15 @@ name: Firefox release
 # Watches igrigorik/videospeed for new releases, rebuilds them for Firefox and
 # submits to addons.mozilla.org.
 #
-# This branch (`main`) holds only the tooling; the extension source lives on
-# `source`. The job checks out both: `source` is the working tree, and the
-# tooling is copied over it before building.
+#   main     this tooling and the workflow. Default branch.
+#   source   an untouched mirror of upstream, refreshed each run.
+#
+# There is no patched branch and no patch files: the Firefox fix is applied at
+# build time by scripts/firefox/xray-shim.js, so upstream's source is consumed
+# exactly as published.
 #
 # Publishing is unattended, so every gate below has to fail loudly rather than
-# ship something broken. The Xray failure this port works around produces a
+# ship something broken. The Xray failure the shim works around produces a
 # completely dead add-on with no error anywhere, which is why a real Firefox
 # runs the extension before anything is submitted.
 
@@ -35,7 +38,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SOURCE_BRANCH: source
+  UPSTREAM: https://github.com/igrigorik/videospeed.git
   WEB_EXT: web-ext@10.6.0
 
 jobs:
@@ -45,7 +48,7 @@ jobs:
 
     defaults:
       run:
-        working-directory: source
+        working-directory: work
 
     steps:
       - name: Check out tooling
@@ -53,16 +56,15 @@ jobs:
         with:
           path: tooling
 
-      - name: Check out extension source
+      - name: Check out this repository
         uses: actions/checkout@v7
         with:
-          ref: source
           fetch-depth: 0
-          path: source
+          path: work
 
-      # Checked before any work happens. The merge commit is pushed before AMO
+      # Checked before any work happens. The source mirror is pushed before AMO
       # is contacted, so discovering missing credentials at the sign step would
-      # leave the source branch already advanced with nothing published.
+      # leave the repository advanced with nothing published.
       - name: Check AMO credentials
         if: inputs.dry_run != true
         env:
@@ -74,6 +76,14 @@ jobs:
             echo "::error::AMO_JWT_ISSUER and AMO_JWT_SECRET must be set. See FIREFOX.md." >&2
             exit 1
           fi
+
+      - name: Fetch upstream
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add vendor "$UPSTREAM"
+          git fetch --tags vendor "+refs/heads/master:refs/remotes/vendor/master"
 
       - name: Resolve upstream release
         id: upstream
@@ -102,35 +112,25 @@ jobs:
             echo "already=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Merge upstream tag
+      - name: Check out the upstream release
         if: steps.guard.outputs.already == 'false'
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git remote add vendor https://github.com/igrigorik/videospeed.git
-          git fetch vendor --no-tags "refs/tags/${{ steps.upstream.outputs.tag }}:refs/tags/${{ steps.upstream.outputs.tag }}"
-          # The Firefox port is a two-file additive patch, so this normally
-          # fast-forwards cleanly. A conflict means upstream changed something
-          # the port touches, and a human has to look before anything reaches
-          # AMO.
-          git merge --no-edit "${{ steps.upstream.outputs.tag }}"
+        run: git checkout --detach "${{ steps.upstream.outputs.tag }}"
 
-      - name: Overlay tooling onto the source tree
+      - name: Overlay tooling onto the build tree
         if: steps.guard.outputs.already == 'false'
         run: |
           set -euo pipefail
-          # Left untracked on purpose: only the merge commit is pushed back, so
-          # the source branch stays a plain fork of upstream.
+          # Left untracked: nothing here is ever committed back, so the tree
+          # stays exactly the upstream release.
           cp -r ../tooling/scripts/firefox scripts/firefox
           cp ../tooling/FIREFOX.md .
 
       - uses: actions/setup-node@v7
         if: steps.guard.outputs.already == 'false'
         with:
-          node-version-file: source/.nvmrc
+          node-version-file: work/.nvmrc
           cache: npm
-          cache-dependency-path: source/package-lock.json
+          cache-dependency-path: work/package-lock.json
 
       - name: Install dependencies
         if: steps.guard.outputs.already == 'false'
@@ -178,15 +178,15 @@ jobs:
         run: |
           set -euo pipefail
           # The submitted bundle is minified, so AMO requires readable sources.
-          # git archive covers the tracked fork; the overlaid tooling and
+          # git archive covers upstream's tree; the overlaid tooling and
           # FIREFOX.md are appended so a reviewer has everything the build used.
           ZIP="release/videospeed-firefox-${{ steps.version.outputs.version }}-source.zip"
           git archive --format=zip --output "$ZIP" HEAD
           zip -qr "$ZIP" scripts/firefox FIREFOX.md
 
-      - name: Push merge commit
+      - name: Refresh the source mirror
         if: steps.guard.outputs.already == 'false' && inputs.dry_run != true
-        run: git push origin "HEAD:${SOURCE_BRANCH}"
+        run: git push --force origin refs/remotes/vendor/master:refs/heads/source
 
       - name: Publish to addons.mozilla.org
         if: steps.guard.outputs.already == 'false' && inputs.dry_run != true
@@ -211,6 +211,8 @@ jobs:
         run: |
           set -euo pipefail
           MARKER="${{ steps.upstream.outputs.marker }}"
+          # Points at the upstream commit that was built, so the marker records
+          # exactly what shipped.
           git tag -a "$MARKER" -m "Firefox build of upstream ${{ steps.upstream.outputs.tag }}"
           git push origin "$MARKER"
           gh release create "$MARKER" \
