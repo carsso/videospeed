@@ -1,0 +1,22 @@
+name: Tooling checks
+
+# The release workflow runs these too, but only every 6 hours. Running them on
+# push keeps a broken tooling commit from sitting undetected until the next
+# upstream release.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  check:
+    name: Manifest transform
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node --test scripts/firefox/manifest.test.mjs
