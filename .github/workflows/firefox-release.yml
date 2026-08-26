@@ -63,19 +63,29 @@ jobs:
           path: work
 
       # Checked before any work happens. The source mirror is pushed before AMO
-      # is contacted, so discovering missing credentials at the sign step would
+      # is contacted, so discovering bad credentials at the sign step would
       # leave the repository advanced with nothing published.
+      #
+      # This authenticates for real against AMO rather than only checking that
+      # the secrets are non-empty: a typo in a pasted secret is otherwise
+      # invisible until a publish fails. It runs on dry runs too, so a dry run
+      # confirms the credentials before the first real publish.
       - name: Check AMO credentials
-        if: inputs.dry_run != true
         env:
-          ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
-          SECRET: ${{ secrets.AMO_JWT_SECRET }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
         run: |
           set -euo pipefail
-          if [ -z "$ISSUER" ] || [ -z "$SECRET" ]; then
+          if [ -z "${AMO_JWT_ISSUER:-}" ] || [ -z "${AMO_JWT_SECRET:-}" ]; then
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "::warning::AMO credentials not set; dry run continues without them."
+              exit 0
+            fi
             echo "::error::AMO_JWT_ISSUER and AMO_JWT_SECRET must be set. See FIREFOX.md." >&2
             exit 1
           fi
+          node ../tooling/scripts/firefox/check-amo-credentials.mjs
 
       - name: Fetch upstream
         run: |
