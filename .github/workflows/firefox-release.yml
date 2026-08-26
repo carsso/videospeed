@@ -1,0 +1,165 @@
+name: Firefox release
+
+# Watches igrigorik/videospeed for new releases, rebuilds them for Firefox and
+# submits to addons.mozilla.org. Publishing is unattended, so every gate below
+# has to fail loudly rather than ship something broken: the Xray failure this
+# port works around produces a completely dead add-on with no error anywhere,
+# which is why the smoke test runs a real Firefox before anything is submitted.
+
+on:
+  schedule:
+    # Every 6 hours. Upstream releases every few weeks, so this is only about
+    # bounding how stale the AMO listing can get.
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Upstream tag to publish (default: latest upstream release)'
+        required: false
+      dry_run:
+        description: 'Build, lint and smoke test without publishing anything'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: firefox-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Build, verify and publish
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Resolve upstream release
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ -n "$REQUESTED_TAG" ]; then
+            TAG="$REQUESTED_TAG"
+          else
+            TAG=$(gh release view --repo igrigorik/videospeed --json tagName --jq .tagName)
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "marker=firefox-$TAG" >> "$GITHUB_OUTPUT"
+          echo "Upstream release: $TAG"
+
+      - name: Skip if already published
+        id: guard
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --tags origin "refs/tags/${{ steps.upstream.outputs.marker }}" >/dev/null 2>&1; then
+            echo "already=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::${{ steps.upstream.outputs.marker }} already published, nothing to do."
+          else
+            echo "already=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Merge upstream tag
+        if: steps.guard.outputs.already == 'false'
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/igrigorik/videospeed.git
+          git fetch upstream --tags --no-tags "refs/tags/${{ steps.upstream.outputs.tag }}:refs/tags/${{ steps.upstream.outputs.tag }}"
+          # The Firefox port is a small, additive patch, so this normally
+          # fast-forwards cleanly. A conflict means upstream changed something
+          # this port touches (most likely content-bridge.js) and a human has to
+          # look at it before anything reaches AMO.
+          git merge --no-edit "${{ steps.upstream.outputs.tag }}"
+
+      - uses: actions/setup-node@v7
+        if: steps.guard.outputs.already == 'false'
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        if: steps.guard.outputs.already == 'false'
+        run: npm ci
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: '1'
+
+      - name: Lint and unit tests
+        if: steps.guard.outputs.already == 'false'
+        run: |
+          npm run lint
+          npm test
+
+      - name: Build Firefox artifact
+        if: steps.guard.outputs.already == 'false'
+        run: node scripts/firefox/build.mjs
+
+      - name: Read version
+        if: steps.guard.outputs.already == 'false'
+        id: version
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: web-ext lint
+        if: steps.guard.outputs.already == 'false'
+        run: npx --yes web-ext@10.6.0 lint --source-dir dist
+
+      - uses: browser-actions/setup-firefox@v1
+        if: steps.guard.outputs.already == 'false'
+        id: firefox
+        with:
+          firefox-version: latest-esr
+
+      - name: Firefox smoke test
+        if: steps.guard.outputs.already == 'false'
+        env:
+          FIREFOX_BIN: ${{ steps.firefox.outputs.firefox-path }}
+        run: node scripts/firefox/smoke.mjs
+
+      - name: Package source for AMO review
+        if: steps.guard.outputs.already == 'false'
+        run: |
+          set -euo pipefail
+          # The submitted bundle is minified, so AMO requires readable sources.
+          # FIREFOX.md carries the build instructions reviewers need.
+          git archive --format=zip --output "release/videospeed-firefox-${{ steps.version.outputs.version }}-source.zip" HEAD
+
+      - name: Push merge commit
+        if: steps.guard.outputs.already == 'false' && inputs.dry_run != true
+        run: git push origin HEAD:${{ github.ref_name }}
+
+      - name: Publish to addons.mozilla.org
+        if: steps.guard.outputs.already == 'false' && inputs.dry_run != true
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          set -euo pipefail
+          # --approval-timeout 0 returns as soon as the version is accepted for
+          # review instead of blocking the runner until a human reviewer acts.
+          npx --yes web-ext@10.6.0 sign \
+            --source-dir dist \
+            --channel listed \
+            --upload-source-code "release/videospeed-firefox-${{ steps.version.outputs.version }}-source.zip" \
+            --approval-timeout 0 \
+            --no-input
+
+      - name: Tag and create GitHub release
+        if: steps.guard.outputs.already == 'false' && inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          MARKER="${{ steps.upstream.outputs.marker }}"
+          git tag -a "$MARKER" -m "Firefox build of upstream ${{ steps.upstream.outputs.tag }}"
+          git push origin "$MARKER"
+          gh release create "$MARKER" \
+            --title "Firefox ${{ steps.upstream.outputs.tag }}" \
+            --notes "Firefox build of [upstream ${{ steps.upstream.outputs.tag }}](https://github.com/igrigorik/videospeed/releases/tag/${{ steps.upstream.outputs.tag }}). Submitted to addons.mozilla.org; it goes live once Mozilla review completes." \
+            release/videospeed-firefox-${{ steps.version.outputs.version }}.xpi
