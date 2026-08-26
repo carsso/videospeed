@@ -82,6 +82,14 @@ The transform's own tests need no dependencies and run from either checkout:
 node --test scripts/firefox/manifest.test.mjs
 ```
 
+The listing screenshots are regenerated the same way, from the same build tree. They are captured
+from the add-on actually installed in Firefox rather than mocked up, and the demo clip is generated
+locally so no third party's content appears in them. Needs `ffmpeg` and ImageMagick:
+
+```bash
+node scripts/firefox/screenshots.mjs --out ../tooling/assets/screenshots
+```
+
 `smoke.mjs` is the gate that makes unattended publishing safe. Because the Xray failure mode is
 silent, a lint-only check would happily ship a completely dead add-on — so the smoke test starts
 Firefox, serves a page with a video, and asserts that a `<vsc-controller>` attaches and that the
