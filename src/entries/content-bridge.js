@@ -12,6 +12,7 @@
 
 import { isBlacklisted } from '../utils/blacklist.js';
 import { matchSiteRule } from '../utils/site-pattern.js';
+import { toPagePayload } from '../utils/page-payload.js';
 
 // Speed limits for page→bridge write validation.
 // Duplicated from constants.js (ISOLATED world can't import page modules).
@@ -22,7 +23,9 @@ const docEl = document.documentElement;
 let bridgeInitialized = false;
 
 function dispatchAbort() {
-  docEl.dispatchEvent(new CustomEvent('VSC_SETTINGS_READY', { detail: { abort: true } }));
+  docEl.dispatchEvent(
+    new CustomEvent('VSC_SETTINGS_READY', { detail: toPagePayload({ abort: true }) })
+  );
 }
 
 function init() {
@@ -75,10 +78,10 @@ function init() {
         bridgeActive = true;
         docEl.dispatchEvent(
           new CustomEvent('VSC_SETTINGS_READY', {
-            detail: {
+            detail: toPagePayload({
               settings: publicSettings,
               hostname: location.hostname.replace(/^www\./, ''),
-            },
+            }),
           })
         );
       },
@@ -97,7 +100,9 @@ function init() {
       }
       if (enabledChange?.newValue === false) {
         bridgeActive = false;
-        docEl.dispatchEvent(new CustomEvent('VSC_MESSAGE', { detail: { type: 'VSC_TEARDOWN' } }));
+        docEl.dispatchEvent(
+          new CustomEvent('VSC_MESSAGE', { detail: toPagePayload({ type: 'VSC_TEARDOWN' }) })
+        );
         return;
       }
       if (!bridgeActive) {
@@ -108,13 +113,15 @@ function init() {
       delete relayChanges.enabled;
       delete relayChanges.blacklist;
       if (Object.keys(relayChanges).length > 0) {
-        docEl.dispatchEvent(new CustomEvent('VSC_STORAGE_CHANGED', { detail: relayChanges }));
+        docEl.dispatchEvent(
+          new CustomEvent('VSC_STORAGE_CHANGED', { detail: toPagePayload(relayChanges) })
+        );
       }
     });
 
     chrome.runtime.onMessage.addListener((request) => {
       if (bridgeActive) {
-        docEl.dispatchEvent(new CustomEvent('VSC_MESSAGE', { detail: request }));
+        docEl.dispatchEvent(new CustomEvent('VSC_MESSAGE', { detail: toPagePayload(request) }));
       }
     });
 
