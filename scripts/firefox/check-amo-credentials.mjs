@@ -38,9 +38,19 @@ const response = await fetch('https://addons.mozilla.org/api/v5/accounts/profile
 if (!response.ok) {
   const detail = await response.text();
   console.error(`❌ AMO rejected the credentials (HTTP ${response.status}): ${detail}`);
-  console.error('   Regenerate them at https://addons.mozilla.org/developers/addon/api/key/');
-  console.error('   Note the secret is shown only once, and the key is inactive until you');
-  console.error('   click the confirmation link emailed when it is generated.');
+
+  // AMO distinguishes the two failures, and they have different fixes.
+  if (detail.includes('iss')) {
+    console.error('   The issuer is not recognised — AMO_JWT_ISSUER is wrong. It looks like');
+    console.error('   "user:12345:67".');
+  } else {
+    console.error('   The issuer was recognised, so AMO_JWT_ISSUER is fine and only the');
+    console.error(`   secret is wrong. AMO_JWT_SECRET is ${secret.length} characters here;`);
+    console.error('   the real one is a 64-character hex string.');
+  }
+  console.error('   Regenerate at https://addons.mozilla.org/developers/addon/api/key/ — the');
+  console.error('   secret is shown only once, and the key stays inactive until you click the');
+  console.error('   confirmation link that generating it sends by email.');
   process.exit(1);
 }
 

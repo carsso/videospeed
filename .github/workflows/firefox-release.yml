@@ -85,7 +85,18 @@ jobs:
             echo "::error::AMO_JWT_ISSUER and AMO_JWT_SECRET must be set. See FIREFOX.md." >&2
             exit 1
           fi
-          node ../tooling/scripts/firefox/check-amo-credentials.mjs
+          # A newline picked up when pasting the secret makes AMO answer with an
+          # opaque "Error decoding signature". Normalise once here and reuse the
+          # cleaned values for signing, so the whole job is immune to it.
+          ISSUER=$(printf '%s' "$AMO_JWT_ISSUER" | tr -d '[:space:]')
+          SECRET=$(printf '%s' "$AMO_JWT_SECRET" | tr -d '[:space:]')
+          echo "::add-mask::$SECRET"
+          {
+            echo "AMO_ISSUER=$ISSUER"
+            echo "AMO_SECRET=$SECRET"
+          } >> "$GITHUB_ENV"
+          AMO_JWT_ISSUER="$ISSUER" AMO_JWT_SECRET="$SECRET" \
+            node ../tooling/scripts/firefox/check-amo-credentials.mjs
 
       - name: Fetch upstream
         run: |
@@ -201,8 +212,9 @@ jobs:
       - name: Publish to addons.mozilla.org
         if: steps.guard.outputs.already == 'false' && inputs.dry_run != true
         env:
-          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
-          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+          # Whitespace-normalised by the pre-flight step above.
+          WEB_EXT_API_KEY: ${{ env.AMO_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ env.AMO_SECRET }}
         run: |
           set -euo pipefail
           # --approval-timeout 0 returns as soon as the version is accepted for
