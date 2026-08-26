@@ -54,6 +54,26 @@ test('declares the Gecko settings AMO requires', () => {
   });
 });
 
+test('gives Firefox for Android its own version floor', () => {
+  const { manifest } = toFirefoxManifest(upstreamManifest());
+  assert.equal(
+    manifest.browser_specific_settings.gecko_android.strict_min_version,
+    FIREFOX.strictMinVersionAndroid
+  );
+});
+
+// JSON.stringify drops undefined, so a missing setting would ship as an empty
+// object instead of failing. It did once; hence this test.
+test('refuses to build with an unset setting', () => {
+  const original = FIREFOX.strictMinVersionAndroid;
+  FIREFOX.strictMinVersionAndroid = undefined;
+  try {
+    assert.throws(() => toFirefoxManifest(upstreamManifest()), /is undefined/);
+  } finally {
+    FIREFOX.strictMinVersionAndroid = original;
+  }
+});
+
 // AMO accepts only a {8-4-4-4-12} GUID or an email-shaped string. A bare slug
 // is rejected outright, so guard the format here rather than at upload time.
 test('uses an add-on ID in a format AMO accepts', () => {

@@ -28,6 +28,12 @@ export const FIREFOX = {
   strictMinVersion: '140.0',
 
   /**
+   * Android gained `data_collection_permissions` in 142, two releases after
+   * desktop. Stated separately so each platform's floor stays honest.
+   */
+  strictMinVersionAndroid: '142.0',
+
+  /**
    * The AMO listing name. Pinned here rather than inherited from upstream so
    * that an upstream rename cannot silently rename a published store listing.
    * Set to null to follow upstream's name instead.
@@ -99,6 +105,14 @@ export function toFirefoxManifest(manifest) {
     if (key in out) {
       delete out[key];
       changes.push(`dropped ${key}`);
+    }
+  }
+
+  // JSON.stringify drops undefined values, so a missing config entry would
+  // silently ship as `"gecko_android": {}` rather than failing. Catch it here.
+  for (const [key, value] of Object.entries(FIREFOX)) {
+    if (value === undefined) {
+      throw new Error(`FIREFOX.${key} is undefined; every setting must have a value.`);
     }
   }
 
