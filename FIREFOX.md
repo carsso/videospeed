@@ -132,6 +132,9 @@ The workflow publishes _versions_; it does not create the listing. Before the fi
 2. Add repository secrets `AMO_JWT_ISSUER` and `AMO_JWT_SECRET` from
    [the AMO API credentials page](https://addons.mozilla.org/developers/addon/api/key/). Generating
    them sends a confirmation link by email; the keys only appear after you click it.
+3. Add a repository secret `MIRROR_TOKEN`: a fine-grained personal access token limited to this
+   repository, with Contents and Workflows set to read and write. Upstream commits carry its CI
+   workflows, and the default `GITHUB_TOKEN` is not allowed to push those to the `source` mirror.
 
 ## Notes for AMO reviewers
 

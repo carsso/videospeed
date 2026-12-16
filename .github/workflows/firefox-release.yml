@@ -56,11 +56,28 @@ jobs:
         with:
           path: tooling
 
+      # Upstream's own workflows travel with its commits, and GITHUB_TOKEN may
+      # not push changes under .github/workflows. MIRROR_TOKEN can, so the
+      # mirror and the release tag are pushed with it.
       - name: Check out this repository
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
           path: work
+          token: ${{ secrets.MIRROR_TOKEN || github.token }}
+
+      - name: Check mirror token
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          MIRROR_TOKEN: ${{ secrets.MIRROR_TOKEN }}
+        run: |
+          if [ -n "${MIRROR_TOKEN:-}" ]; then exit 0; fi
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "::warning::MIRROR_TOKEN not set; dry run continues without it."
+            exit 0
+          fi
+          echo "::error::MIRROR_TOKEN must be set. See FIREFOX.md." >&2
+          exit 1
 
       # Checked before any work happens. The source mirror is pushed before AMO
       # is contacted, so discovering bad credentials at the sign step would
