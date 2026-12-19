@@ -143,7 +143,9 @@ jobs:
         id: guard
         run: |
           set -euo pipefail
-          if git ls-remote --exit-code --tags origin "refs/tags/${{ steps.upstream.outputs.marker }}" >/dev/null 2>&1; then
+          # The checkout already fetched every tag. A network lookup here once
+          # failed transiently and was read as "not published".
+          if git rev-parse -q --verify "refs/tags/${{ steps.upstream.outputs.marker }}" >/dev/null; then
             echo "already=true" >> "$GITHUB_OUTPUT"
             echo "::notice::${{ steps.upstream.outputs.marker }} already published, nothing to do."
           else
